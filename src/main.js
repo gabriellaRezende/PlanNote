@@ -19,6 +19,9 @@ import {
 } from './lib/dates.js';
 import { searchPages, snippet } from './lib/text.js';
 import { orderPages, moveBefore, SORTS } from './lib/order.js';
+import { DOMParser as PMDOMParser, DOMSerializer } from '@tiptap/pm/model';
+import { pageSchema } from './lib/extensions.js';
+import { createMarkdown } from './lib/markdown.js';
 import { buildToolbar, mountEditor } from './editor.js';
 import { openModal, confirmModal, toast } from './modal.js';
 import { WELCOME_HTML } from './welcome.js';
@@ -85,7 +88,30 @@ const plainNotebook = (nb) => ({
   createdAt: nb.createdAt,
   updatedAt: nb.updatedAt,
 });
-const plainPage = (p) => ({ id: p.id, title: p.title, content: p.content, createdAt: p.createdAt, updatedAt: p.updatedAt });
+// As folhas ficam em .md no disco; na memória e no editor, em HTML.
+const schema = pageSchema();
+const markdown = createMarkdown(schema);
+
+function htmlToMarkdown(html) {
+  // DOMParser cria um documento à parte: nada do conteúdo é carregado ou executado.
+  const body = new DOMParser().parseFromString(html || '', 'text/html').body;
+  return markdown.toMarkdown(PMDOMParser.fromSchema(schema).parse(body));
+}
+
+function markdownToHtml(text) {
+  const doc = markdown.fromMarkdown(text);
+  const div = document.createElement('div');
+  div.append(DOMSerializer.fromSchema(schema).serializeFragment(doc.content));
+  return div.innerHTML;
+}
+
+const plainPage = (p) => ({
+  id: p.id,
+  title: p.title,
+  markdown: htmlToMarkdown(p.content),
+  createdAt: p.createdAt,
+  updatedAt: p.updatedAt,
+});
 const plainExam = (e) => ({ id: e.id, title: e.title, notebookId: e.notebookId, date: e.date, time: e.time, notes: e.notes });
 
 function sortExams(list) {
@@ -690,7 +716,7 @@ function openSettings() {
       h(
         'p',
         {},
-        'Seus cadernos ficam nessa pasta como arquivos comuns. Para fazer backup, é só copiar a pasta. ',
+        'Cada caderno é uma pasta e cada folha um arquivo Markdown (.md), que abre em qualquer editor de texto. Para fazer backup, é só copiar a pasta. ',
         'Se você escolher uma pasta dentro do iCloud Drive, OneDrive ou Dropbox, os cadernos aparecem iguais em outro computador com o PlanNote.',
       ),
       h('p', { class: 'small-note' }, `O que você excluir vai para a pasta .lixeira dentro dela. PlanNote ${state.version}`),
@@ -1262,11 +1288,50 @@ async function seedWelcome() {
   await api.setWelcomed();
 }
 
+// Até a 0.1.x as folhas eram JSON. Converte tudo para .md uma vez; os JSON vão para a .lixeira.
+async function migrateLegacy() {
+  for (const nb of state.notebooks) {
+    if (nb.legacy) {
+      await api.saveNotebook(plainNotebook(nb));
+      delete nb.legacy;
+    }
+    for (const page of nb.pages) {
+      if (!page.legacy) continue;
+      await api.savePage(nb.id, plainPage(page));
+      delete page.legacy;
+    }
+  }
+  await api.finishMigration();
+}
+
 async function loadData() {
   const data = await api.loadAll();
+  for (const nb of data.notebooks) {
+    for (const page of nb.pages) {
+      if (typeof page.markdown === 'string') {
+        page.content = markdownToHtml(page.markdown);
+        delete page.markdown;
+      }
+    }
+  }
   state.notebooks = data.notebooks.sort(byCreated);
   state.exams = data.exams;
   state.dataDir = data.dataDir;
+
+  if (data.legacy) {
+    try {
+      await migrateLegacy();
+      toast('Seus cadernos agora são arquivos Markdown (.md), que abrem em qualquer editor de texto. Os arquivos antigos ficaram na pasta .lixeira.', {
+        ms: 9000,
+      });
+    } catch (err) {
+      console.error(err);
+      toast(`Não foi possível converter todos os cadernos para .md. Eles continuam abrindo normalmente. ${errMsg(err)}`, {
+        error: true,
+        ms: 10000,
+      });
+    }
+  }
 
   if (data.problems.length) {
     console.warn('Arquivos que não puderam ser lidos:', data.problems);

@@ -245,6 +245,7 @@ function registerIpc() {
   ipcMain.handle('data:savePage', (_e, notebookId, page) => storage.savePage(notebookId, page));
   ipcMain.handle('data:deletePage', (_e, notebookId, pageId) => storage.deletePage(notebookId, pageId));
   ipcMain.handle('data:movePage', (_e, fromId, toId, pageId) => storage.movePage(fromId, toId, pageId));
+  ipcMain.handle('data:finishMigration', () => storage.finishMigration());
   ipcMain.handle('data:saveExams', (_e, exams) => storage.saveExams(exams));
 
   ipcMain.handle('config:get', () => ({

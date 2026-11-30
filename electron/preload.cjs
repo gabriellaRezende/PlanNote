@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('plannote', {
   deletePage: (notebookId, pageId) => ipcRenderer.invoke('data:deletePage', notebookId, pageId),
   movePage: (fromNotebookId, toNotebookId, pageId) => ipcRenderer.invoke('data:movePage', fromNotebookId, toNotebookId, pageId),
   saveExams: (exams) => ipcRenderer.invoke('data:saveExams', exams),
+  finishMigration: () => ipcRenderer.invoke('data:finishMigration'),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
   setWelcomed: () => ipcRenderer.invoke('config:setWelcomed'),

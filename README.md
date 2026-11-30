@@ -61,16 +61,23 @@ O app não se atualiza sozinho porque, no Mac, isso exigiria o certificado pago 
 
 ## Onde ficam os seus dados
 
-Por padrão, na pasta **Documentos/PlanNote Cadernos**:
+Por padrão, na pasta **Documentos/PlanNote Cadernos**. Cada caderno é uma pasta, e cada folha é um arquivo **Markdown (`.md`)** com o assunto no nome:
 
 ```
 PlanNote Cadernos/
-  cadernos/<id>/caderno.json
-  cadernos/<id>/folhas/<id>.json
+  Direito Civil/
+    Contratos.md
+    Responsabilidade civil.md
+  Direito Penal/
+    Crimes contra a pessoa.md
   provas.json
   .lixeira/          ← o que você exclui vem para cá
 ```
 
+- **Abrir sem o PlanNote:** os `.md` abrem em qualquer editor de texto, e com formatação em apps que entendem Markdown (Obsidian, Typora, VS Code, o próprio GitHub). O marca-texto aparece como `==texto==` e o sublinhado como `<u>texto</u>`.
+- **Criar fora do app:** um `.md` colocado dentro da pasta de um caderno vira uma folha, e uma pasta nova com arquivos `.md` vira um caderno. Na primeira vez que o PlanNote abre esses arquivos, ele acrescenta um pequeno cabeçalho com a identificação da folha.
+- **Renomear:** se você muda o nome de um caderno ou o assunto de uma folha no PlanNote, a pasta ou o arquivo é renomeado junto.
+- **Versões até a 0.1.x** guardavam as folhas em JSON. Ao abrir a 0.2.0 pela primeira vez, elas são convertidas para `.md` sozinhas, e os arquivos antigos ficam guardados na `.lixeira`.
 - **Backup:** copie essa pasta.
 - **Usar em dois computadores:** em **Configurações → Trocar pasta…**, escolha uma pasta dentro do iCloud Drive, OneDrive ou Dropbox. Os dois computadores passam a ver os mesmos cadernos.
 - **Nada é apagado de vez.** O que você exclui vai para a pasta `.lixeira`.
