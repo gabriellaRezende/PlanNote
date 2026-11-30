@@ -10,12 +10,16 @@ contextBridge.exposeInMainWorld('plannote', {
   deleteNotebook: (id) => ipcRenderer.invoke('data:deleteNotebook', id),
   savePage: (notebookId, page) => ipcRenderer.invoke('data:savePage', notebookId, page),
   deletePage: (notebookId, pageId) => ipcRenderer.invoke('data:deletePage', notebookId, pageId),
+  movePage: (fromNotebookId, toNotebookId, pageId) => ipcRenderer.invoke('data:movePage', fromNotebookId, toNotebookId, pageId),
   saveExams: (exams) => ipcRenderer.invoke('data:saveExams', exams),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
   setWelcomed: () => ipcRenderer.invoke('config:setWelcomed'),
   openDataDir: () => ipcRenderer.invoke('config:openDataDir'),
   chooseDataDir: () => ipcRenderer.invoke('config:chooseDataDir'),
+
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  openUpdate: () => ipcRenderer.invoke('update:open'),
 
   onMenu: (handler) => ipcRenderer.on('menu', (_e, action) => handler(action)),
   onFlush: (handler) =>

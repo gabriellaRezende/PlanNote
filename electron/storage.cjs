@@ -14,6 +14,8 @@ const path = require('path');
 const ID_RE = /^[A-Za-z0-9-]{6,64}$/;
 const MAX_TITLE = 300;
 const MAX_CONTENT = 5 * 1024 * 1024; // 5 MB de texto por folha
+const MAX_PAGES = 10000;
+const SORTS = ['manual', 'alfabetica', 'editada'];
 
 function assertId(id) {
   if (typeof id !== 'string' || !ID_RE.test(id)) {
@@ -67,10 +69,14 @@ function createStorage(dataDir) {
   function cleanNotebook(nb) {
     assertId(nb?.id);
     const now = new Date().toISOString();
+    const order = Array.isArray(nb.pageOrder) ? nb.pageOrder.filter((id) => typeof id === 'string' && ID_RE.test(id)) : [];
     return {
       id: nb.id,
       title: str(nb.title, MAX_TITLE) || 'Caderno sem nome',
       color: str(nb.color, 32) || 'azul',
+      // Ordem das folhas: 'manual' (arrastando), 'alfabetica' ou 'editada' (última editada primeiro).
+      sort: SORTS.includes(nb.sort) ? nb.sort : 'manual',
+      pageOrder: [...new Set(order)].slice(0, MAX_PAGES),
       createdAt: isoOr(nb.createdAt, now),
       updatedAt: isoOr(nb.updatedAt, now),
     };
@@ -174,6 +180,23 @@ function createStorage(dataDir) {
       return clean;
     },
 
+    // Passa a folha para outro caderno. O arquivo é movido, não copiado: não fica folha repetida.
+    async movePage(fromNotebookId, toNotebookId, pageId) {
+      assertId(fromNotebookId);
+      assertId(toNotebookId);
+      assertId(pageId);
+      if (fromNotebookId === toNotebookId) return;
+      if (!(await exists(path.join(notebookDir(toNotebookId), 'caderno.json')))) {
+        throw new Error('O caderno de destino não existe mais.');
+      }
+      const from = path.join(pagesDir(fromNotebookId), `${pageId}.json`);
+      const to = path.join(pagesDir(toNotebookId), `${pageId}.json`);
+      if (!(await exists(from))) throw new Error('A folha não foi encontrada.');
+      if (await exists(to)) throw new Error('Já existe uma folha igual no caderno de destino.');
+      await fs.mkdir(pagesDir(toNotebookId), { recursive: true });
+      await fs.rename(from, to);
+    },
+
     async deletePage(notebookId, pageId) {
       assertId(notebookId);
       assertId(pageId);
@@ -204,4 +227,4 @@ async function isEmptyDir(dir) {
   }
 }
 
-module.exports = { createStorage, hasPlanNoteData, isEmptyDir, ID_RE };
+module.exports = { createStorage, hasPlanNoteData, isEmptyDir, ID_RE, SORTS };

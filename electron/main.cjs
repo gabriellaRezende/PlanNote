@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, session, net } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const { createStorage, hasPlanNoteData, isEmptyDir } = require('./storage.cjs');
+const { checkForUpdate } = require('./update.cjs');
 
 const DEV_URL = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
 
@@ -12,6 +13,7 @@ let win = null;
 let storage = null;
 let config = {};
 let closing = false;
+let update = null; // { version, url } quando há versão nova no GitHub
 
 // ---------- Configuração (fica na pasta interna do app, não na pasta de dados) ----------
 
@@ -127,6 +129,7 @@ function createWindow() {
     });
     // Captura de tela automática para conferência (PLANNOTE_SCREENSHOT=arquivo.png).
     // Opcional: PLANNOTE_SCREENSHOT_ACTION=provas (ação do menu) ou PLANNOTE_SCREENSHOT_JS="código" (roda na interface).
+    // PLANNOTE_SCREENSHOT_DELAY=6000 espera mais antes da captura (padrão: 2500 ms).
     if (process.env.PLANNOTE_SCREENSHOT) {
       win.webContents.once('did-finish-load', () => {
         if (process.env.PLANNOTE_SCREENSHOT_ACTION) {
@@ -139,7 +142,7 @@ function createWindow() {
           const image = await win.webContents.capturePage();
           await fs.writeFile(process.env.PLANNOTE_SCREENSHOT, image.toPNG());
           app.exit(0);
-        }, 2500);
+        }, Number(process.env.PLANNOTE_SCREENSHOT_DELAY) || 2500);
       });
     }
   }
@@ -200,6 +203,7 @@ function buildAppMenu() {
       label: 'Visualizar',
       submenu: [
         { label: 'Provas', accelerator: 'CmdOrCtrl+P', click: () => send('provas') },
+        { label: 'Recolher ou mostrar as laterais', accelerator: 'CmdOrCtrl+\\', click: () => send('laterais') },
         { type: 'separator' },
         { role: 'resetZoom', label: 'Tamanho original' },
         { role: 'zoomIn', label: 'Aumentar' },
@@ -212,6 +216,18 @@ function buildAppMenu() {
     { role: 'windowMenu', label: 'Janela' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// ---------- Aviso de nova versão ----------
+
+// Só no app instalado. Para testar em desenvolvimento: PLANNOTE_UPDATE_TEST=0.0.1 npm run dev
+// (faz o app fingir que é a versão 0.0.1 e consultar o GitHub de verdade).
+function updateCheckEnabled() {
+  return app.isPackaged || Boolean(process.env.PLANNOTE_UPDATE_TEST);
+}
+
+function currentVersion() {
+  return (!app.isPackaged && process.env.PLANNOTE_UPDATE_TEST) || app.getVersion();
 }
 
 // ---------- Comunicação com a interface ----------
@@ -228,6 +244,7 @@ function registerIpc() {
   ipcMain.handle('data:deleteNotebook', (_e, id) => storage.deleteNotebook(id));
   ipcMain.handle('data:savePage', (_e, notebookId, page) => storage.savePage(notebookId, page));
   ipcMain.handle('data:deletePage', (_e, notebookId, pageId) => storage.deletePage(notebookId, pageId));
+  ipcMain.handle('data:movePage', (_e, fromId, toId, pageId) => storage.movePage(fromId, toId, pageId));
   ipcMain.handle('data:saveExams', (_e, exams) => storage.saveExams(exams));
 
   ipcMain.handle('config:get', () => ({
@@ -242,6 +259,17 @@ function registerIpc() {
   });
 
   ipcMain.handle('config:openDataDir', () => shell.openPath(storage.dataDir));
+
+  // Nova versão: a interface pergunta, e o link de download nunca vem dela (só do GitHub).
+  ipcMain.handle('update:check', async () => {
+    if (!updateCheckEnabled()) return null;
+    const found = await checkForUpdate(currentVersion(), (url, opts) => net.fetch(url, opts));
+    if (found) update = found;
+    return update;
+  });
+  ipcMain.handle('update:open', () => {
+    if (update) shell.openExternal(update.url);
+  });
 
   // Troca a pasta de dados.
   // - Pasta que já tem dados do PlanNote (ex.: iCloud usado em outro computador): passa a usar esses dados.

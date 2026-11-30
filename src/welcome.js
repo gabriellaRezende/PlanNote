@@ -18,6 +18,8 @@ export const WELCOME_HTML = `
   <li><p><strong>Novo caderno:</strong> Cmd+Shift+N / Ctrl+Shift+N</p></li>
   <li><p><strong>Buscar em tudo:</strong> Cmd+F / Ctrl+F</p></li>
   <li><p><strong>Ver provas:</strong> Cmd+P / Ctrl+P</p></li>
+  <li><p><strong>Recolher as laterais (mais espaço de papel):</strong> Cmd+\\ / Ctrl+\\</p></li>
 </ul>
+<p>Para mudar a ordem das folhas, arraste-as na lista. Para levar uma folha a outro caderno, arraste-a até o nome dele, na coluna da esquerda.</p>
 <p>Quando não precisar mais deste caderno, exclua em ⋯ ao lado do nome dele.</p>
 `;

@@ -18,6 +18,7 @@ import {
   WEEKDAYS,
 } from './lib/dates.js';
 import { searchPages, snippet } from './lib/text.js';
+import { orderPages, moveBefore, SORTS } from './lib/order.js';
 import { buildToolbar, mountEditor } from './editor.js';
 import { openModal, confirmModal, toast } from './modal.js';
 import { WELCOME_HTML } from './welcome.js';
@@ -40,12 +41,15 @@ const state = {
   cal: { y: today.getFullYear(), m: today.getMonth() },
   dataDir: '',
   version: '',
+  update: null, // { version, url } quando há versão nova
+  sidesCollapsed: false,
 };
 
 const lastPageByNotebook = new Map();
 let editor = null;
 let editorPageId = null;
 let refreshToolbar = () => {};
+let dragging = null; // { nbId, pageId } enquanto uma folha está sendo arrastada
 
 // ---------- Utilidades ----------
 
@@ -54,7 +58,7 @@ const currentNotebook = () => nbById(state.notebookId);
 const currentPage = () => currentNotebook()?.pages.find((p) => p.id === state.pageId) || null;
 
 const byCreated = (a, b) => (a.createdAt || '').localeCompare(b.createdAt || '');
-const sortedPages = (nb) => [...nb.pages].sort(byCreated);
+const sortedPages = (nb) => orderPages(nb);
 const pad2 = (n) => String(n).padStart(2, '0');
 
 function errMsg(err) {
@@ -72,7 +76,15 @@ function pageText(page) {
   return page._text;
 }
 
-const plainNotebook = (nb) => ({ id: nb.id, title: nb.title, color: nb.color, createdAt: nb.createdAt, updatedAt: nb.updatedAt });
+const plainNotebook = (nb) => ({
+  id: nb.id,
+  title: nb.title,
+  color: nb.color,
+  sort: nb.sort,
+  pageOrder: nb.pageOrder,
+  createdAt: nb.createdAt,
+  updatedAt: nb.updatedAt,
+});
 const plainPage = (p) => ({ id: p.id, title: p.title, content: p.content, createdAt: p.createdAt, updatedAt: p.updatedAt });
 const plainExam = (e) => ({ id: e.id, title: e.title, notebookId: e.notebookId, date: e.date, time: e.time, notes: e.notes });
 
@@ -142,7 +154,13 @@ function flushPages() {
     } else if (!dirtyPages.size) {
       const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       setStatus(`Salvo às ${time}`);
-      if (state.view === 'notebook') renderPagesCol();
+      if (state.view === 'notebook' && !dragging) {
+        renderPagesCol();
+        // Na ordem alfabética ou por edição, o número da folha aberta pode ter mudado.
+        const nb = currentNotebook();
+        const page = currentPage();
+        if (nb && page) $('sheet-num').textContent = `Folha ${pad2(sortedPages(nb).indexOf(page) + 1)}`;
+      }
     }
   });
   return saveChain;
@@ -266,7 +284,7 @@ function openNotebookModal(existing = null) {
           close();
           render();
         } else {
-          const nb = { id: newId(), title, color, createdAt: now(), updatedAt: now(), pages: [] };
+          const nb = { id: newId(), title, color, sort: 'manual', pageOrder: [], createdAt: now(), updatedAt: now(), pages: [] };
           await persist(() => api.saveNotebook(plainNotebook(nb)), 'Não foi possível criar o caderno.');
           state.notebooks.push(nb);
           close();
@@ -351,6 +369,203 @@ async function deletePage() {
   nb.pages = nb.pages.filter((p) => p.id !== page.id);
   const next = ordered[idx + 1] || ordered[idx - 1];
   selectPage(nb.id, next && next.id !== page.id ? next.id : null);
+}
+
+// Passa uma folha para outro caderno. Ela entra no fim da lista do caderno de destino,
+// e a tela continua no caderno de onde ela saiu.
+async function movePage(fromNb, page, toNb) {
+  if (!fromNb || !toNb || fromNb.id === toNb.id) return;
+  flushPages();
+  await saveChain;
+  await persist(() => api.movePage(fromNb.id, toNb.id, page.id), 'Não foi possível mover a folha.');
+
+  const wasOpen = state.notebookId === fromNb.id && state.pageId === page.id;
+  const ordered = sortedPages(fromNb);
+  const idx = ordered.indexOf(page);
+  if (editorPageId === page.id) destroyEditor();
+
+  const targetOrder = sortedPages(toNb).map((p) => p.id);
+  fromNb.pages = fromNb.pages.filter((p) => p.id !== page.id);
+  fromNb.pageOrder = (fromNb.pageOrder || []).filter((id) => id !== page.id);
+  toNb.pages.push(page);
+  toNb.pageOrder = [...targetOrder, page.id];
+  if (lastPageByNotebook.get(fromNb.id) === page.id) lastPageByNotebook.delete(fromNb.id);
+
+  try {
+    await persist(() => api.saveNotebook(plainNotebook(toNb)), 'A folha foi movida, mas a posição dela não foi salva.');
+    await api.saveNotebook(plainNotebook(fromNb));
+  } catch (err) {
+    console.error(err);
+  }
+
+  toast(`"${page.title || 'Sem assunto'}" foi para o caderno ${toNb.title}.`);
+  if (wasOpen) {
+    const next = ordered[idx + 1] || ordered[idx - 1];
+    selectPage(fromNb.id, next && next.id !== page.id ? next.id : null);
+  } else {
+    render();
+  }
+}
+
+function openMovePageModal() {
+  const nb = currentNotebook();
+  const page = currentPage();
+  if (!nb || !page) return;
+  const others = state.notebooks.filter((n) => n.id !== nb.id);
+  if (!others.length) {
+    toast('Crie outro caderno primeiro para ter para onde mover a folha.');
+    return;
+  }
+  const select = h(
+    'select',
+    { id: 'move-target' },
+    others.map((n) => h('option', { value: n.id }, n.title)),
+  );
+  openModal({
+    title: `Mover "${page.title || 'Sem assunto'}"`,
+    body: [
+      field('Para o caderno', select),
+      h('p', {}, 'A folha sai deste caderno e entra no fim do outro. Dica: dá também para arrastar a folha da lista até um caderno na coluna da esquerda.'),
+    ],
+    actions: [
+      { label: 'Cancelar', onClick: (close) => close() },
+      {
+        label: 'Mover folha',
+        kind: 'primary',
+        onClick: async (close) => {
+          const target = nbById(select.value);
+          close();
+          await movePage(nb, page, target);
+        },
+      },
+    ],
+  });
+}
+
+async function saveNotebookOrder(nb) {
+  nb.updatedAt = now();
+  await persist(() => api.saveNotebook(plainNotebook(nb)), 'Não foi possível salvar a ordem das folhas.');
+}
+
+// Arrastar e soltar dentro da lista: a folha fica antes de `beforeId` (null = no fim).
+async function reorderPage(nb, pageId, beforeId) {
+  const current = sortedPages(nb).map((p) => p.id);
+  const next = moveBefore(current, pageId, beforeId);
+  const switched = nb.sort !== 'manual';
+  if (!switched && next.join() === current.join()) return;
+  nb.sort = 'manual';
+  nb.pageOrder = next;
+  render();
+  if (switched) toast('A ordem deste caderno passou para "Minha ordem".');
+  await saveNotebookOrder(nb);
+}
+
+async function setSort(nb, sort) {
+  if (nb.sort === sort) return;
+  // Ao sair de "Minha ordem", ela fica guardada para quando voltar.
+  nb.sort = sort;
+  render();
+  await saveNotebookOrder(nb);
+}
+
+// ---------- Recolher as laterais ----------
+
+function applySides() {
+  const collapsed = state.sidesCollapsed && state.view === 'notebook';
+  $('app').classList.toggle('sides-collapsed', collapsed);
+  const btn = $('toggle-sides');
+  const label = state.sidesCollapsed
+    ? `Mostrar as laterais (${api?.platform === 'darwin' ? '⌘' : 'Ctrl+'}\\)`
+    : `Recolher as laterais para ter mais espaço de papel (${api?.platform === 'darwin' ? '⌘' : 'Ctrl+'}\\)`;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-pressed', String(state.sidesCollapsed));
+  btn.classList.toggle('is-active', state.sidesCollapsed);
+}
+
+function setSidesCollapsed(collapsed) {
+  state.sidesCollapsed = collapsed;
+  try {
+    localStorage.setItem('plannote:laterais', collapsed ? 'recolhidas' : 'abertas');
+  } catch {
+    // Sem armazenamento local: só não lembra na próxima vez.
+  }
+  applySides();
+}
+
+// ---------- Aviso de nova versão ----------
+
+const UPDATE_DISMISS_KEY = 'plannote:versao-dispensada';
+
+function renderUpdateBanner() {
+  const banner = $('update-banner');
+  const info = state.update;
+  let dismissed = null;
+  try {
+    dismissed = localStorage.getItem(UPDATE_DISMISS_KEY);
+  } catch {
+    dismissed = null;
+  }
+  if (!info || dismissed === info.version) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  replace(
+    banner,
+    h(
+      'div',
+      { class: 'update-text' },
+      h('strong', {}, `Versão ${info.version} disponível`),
+      h('span', {}, 'Baixe e instale por cima. Seus cadernos continuam onde estão.'),
+    ),
+    h(
+      'div',
+      { class: 'update-actions' },
+      h('button', { type: 'button', class: 'btn btn-primary', onClick: () => api.openUpdate() }, icon('download'), 'Baixar'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'icon-btn',
+          title: 'Lembrar depois',
+          'aria-label': 'Fechar aviso de nova versão',
+          onClick: () => {
+            try {
+              localStorage.setItem(UPDATE_DISMISS_KEY, info.version);
+            } catch {
+              // Sem armazenamento local: o aviso volta na próxima vez.
+            }
+            renderUpdateBanner();
+          },
+        },
+        icon('close'),
+      ),
+    ),
+  );
+}
+
+async function checkUpdate() {
+  try {
+    const info = await api.checkUpdate();
+    if (info) {
+      state.update = info;
+      renderUpdateBanner();
+    }
+  } catch (err) {
+    console.warn('Não foi possível procurar versão nova.', err);
+  }
+}
+
+// ---------- Título da folha (quebra em várias linhas) ----------
+
+function fitTitle() {
+  const el = $('sheet-title');
+  if (el.offsetParent === null) return; // folha escondida
+  const ruled = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ruled')) || 28;
+  el.style.height = 'auto';
+  // Arredonda para a pauta, para o texto de baixo continuar em cima das linhas.
+  el.style.height = `${Math.ceil(el.scrollHeight / ruled) * ruled}px`;
 }
 
 // ---------- Provas ----------
@@ -479,6 +694,13 @@ function openSettings() {
         'Se você escolher uma pasta dentro do iCloud Drive, OneDrive ou Dropbox, os cadernos aparecem iguais em outro computador com o PlanNote.',
       ),
       h('p', { class: 'small-note' }, `O que você excluir vai para a pasta .lixeira dentro dela. PlanNote ${state.version}`),
+      state.update
+        ? h(
+            'div',
+            { class: 'inline-actions' },
+            h('button', { type: 'button', class: 'btn btn-primary', onClick: () => api.openUpdate() }, icon('download'), `Baixar a versão ${state.update.version}`),
+          )
+        : null,
     ],
     actions: [{ label: 'Fechar', kind: 'primary', onClick: (close) => close() }],
   });
@@ -492,6 +714,7 @@ function render() {
   $('pages-col').hidden = examsView;
   $('editor-col').hidden = examsView;
   $('exams-view').hidden = !examsView;
+  applySides();
   renderSidebar();
   if (examsView) {
     destroyEditor();
@@ -539,6 +762,8 @@ function renderSidebar() {
               clearSearch(false);
               selectNotebook(nb.id);
             },
+            // Soltar uma folha aqui passa a folha para este caderno (ver arrastar folhas).
+            dataset: { nbId: nb.id },
           },
           h('span', { class: 'spine', style: { '--cover': coverVar(nb.color) } }),
           h('span', { class: 'nav-label' }, nb.title),
@@ -548,6 +773,162 @@ function renderSidebar() {
     ),
   );
 }
+
+// ---------- Arrastar folhas ----------
+//
+// Feito com eventos do mouse (pointer), e não com o arrastar nativo do navegador, que no
+// Electron não funciona direito a partir de botões. Soltar:
+//   - na lista do mesmo caderno → muda a ordem;
+//   - num caderno da coluna da esquerda → passa a folha para ele.
+
+const DRAG_START_PX = 5; // o mouse precisa andar isto antes de virar arrasto (senão é clique)
+
+function pageDragProps(nbId, pageId) {
+  return { onPointerdown: (ev) => startPageDrag(ev, nbId, pageId) };
+}
+
+function clearDropMarks() {
+  document.querySelectorAll('.drop-before, .drop-after, .drop-target').forEach((el) => {
+    el.classList.remove('drop-before', 'drop-after', 'drop-target');
+  });
+}
+
+// Onde a folha cairia se fosse solta neste ponto da tela.
+function dropTargetAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  if (!el || !dragging) return null;
+
+  const nbItem = el.closest('#notebook-list .nav-item');
+  if (nbItem) {
+    const nbId = nbItem.dataset.nbId;
+    return nbId && nbId !== dragging.nbId ? { kind: 'notebook', el: nbItem, nbId } : null;
+  }
+
+  // Reordenar só na lista do próprio caderno (não nos resultados da busca).
+  if (state.query.trim() || state.notebookId !== dragging.nbId) return null;
+  const list = el.closest('#page-list');
+  if (!list) return null;
+  const items = [...list.children];
+  if (!items.length) return null;
+  let li = el.closest('#page-list > li');
+  if (!li) {
+    // No espaço vazio abaixo das folhas: vai para o fim.
+    li = items[items.length - 1];
+    return { kind: 'order', el: li, after: true, pageId: li.dataset.pageId };
+  }
+  const box = li.getBoundingClientRect();
+  return { kind: 'order', el: li, after: y > box.top + box.height / 2, pageId: li.dataset.pageId };
+}
+
+function startPageDrag(ev, nbId, pageId) {
+  if (ev.button !== 0 || dragging) return;
+  const source = ev.currentTarget;
+  const startX = ev.clientX;
+  const startY = ev.clientY;
+  let ghost = null;
+  let target = null;
+  let scrollTimer = null;
+
+  const autoScroll = (y) => {
+    clearInterval(scrollTimer);
+    const list = $('page-list');
+    if (!list) return;
+    const box = list.getBoundingClientRect();
+    const edge = 40;
+    const speed = y < box.top + edge ? -8 : y > box.bottom - edge ? 8 : 0;
+    if (speed) scrollTimer = setInterval(() => (list.scrollTop += speed), 16);
+  };
+
+  const onMove = (e) => {
+    // Botão já solto (por exemplo, fora da janela): cancela em vez de ficar grudado no mouse.
+    if (e.pointerId !== ev.pointerId) return;
+    if (!(e.buttons & 1)) return cleanup();
+    if (!dragging) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_START_PX) return;
+      const page = nbById(nbId)?.pages.find((p) => p.id === pageId);
+      if (!page) return cleanup();
+      dragging = { nbId, pageId };
+      // Continua recebendo o mouse mesmo se ele sair da janela durante o arrasto.
+      try {
+        source.setPointerCapture(ev.pointerId);
+      } catch {
+        // Sem captura: funciona igual dentro da janela.
+      }
+      source.classList.add('is-dragging');
+      document.body.classList.add('dragging-page');
+      ghost = h('div', { class: 'drag-ghost' }, page.title || 'Sem assunto');
+      document.body.append(ghost);
+    }
+    e.preventDefault();
+    ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+    clearDropMarks();
+    target = dropTargetAt(e.clientX, e.clientY);
+    if (target?.kind === 'notebook') target.el.classList.add('drop-target');
+    else if (target?.kind === 'order') target.el.classList.add(target.after ? 'drop-after' : 'drop-before');
+    autoScroll(e.clientY);
+  };
+
+  const onUp = (e) => {
+    if (e.pointerId !== ev.pointerId) return;
+    const wasDragging = Boolean(dragging);
+    const drop = wasDragging ? dropTargetAt(e.clientX, e.clientY) : null;
+    cleanup();
+    if (!wasDragging) return; // foi só um clique: o botão abre a folha normalmente
+
+    // Depois de arrastar, o navegador ainda dispara um clique logo em seguida (no mesmo
+    // instante): ele não deve abrir a folha. Se o clique não vier, o bloqueio sai sozinho.
+    const swallow = (c) => {
+      c.stopPropagation();
+      c.preventDefault();
+    };
+    window.addEventListener('click', swallow, true);
+
+    // Só redesenha a lista depois desse clique; senão ele cairia num botão que já saiu da
+    // tela, escaparia do bloqueio e abriria outra folha.
+    setTimeout(() => {
+      window.removeEventListener('click', swallow, true);
+      const fromNb = nbById(nbId);
+      const page = fromNb?.pages.find((p) => p.id === pageId);
+      if (!drop || !page) return;
+      if (drop.kind === 'notebook') {
+        movePage(fromNb, page, nbById(drop.nbId));
+      } else {
+        const ids = sortedPages(fromNb).map((p) => p.id);
+        const at = ids.indexOf(drop.pageId);
+        const beforeId = drop.after ? ids[at + 1] || null : drop.pageId;
+        if (beforeId !== pageId) reorderPage(fromNb, pageId, beforeId);
+      }
+    }, 0);
+  };
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') cleanup();
+  };
+
+  function cleanup() {
+    clearInterval(scrollTimer);
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', cleanup, true);
+    window.removeEventListener('keydown', onKey, true);
+    source.classList.remove('is-dragging');
+    document.body.classList.remove('dragging-page');
+    ghost?.remove();
+    clearDropMarks();
+    dragging = null;
+  }
+
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', cleanup, true);
+  window.addEventListener('keydown', onKey, true);
+}
+
+const SORT_HINT = {
+  manual: 'arraste para mudar a ordem',
+  alfabetica: 'em ordem alfabética',
+  editada: 'última editada primeiro',
+};
 
 function renderPagesCol() {
   const col = $('pages-col');
@@ -584,6 +965,7 @@ function renderPagesCol() {
                 type: 'button',
                 class: `page-item ${page.id === state.pageId ? 'active' : ''}`,
                 onClick: () => selectPage(notebook.id, page.id),
+                ...pageDragProps(notebook.id, page.id),
               },
               h('span', { class: 'page-num' }, h('span', { class: 'spine', style: { '--cover': coverVar(notebook.color) } })),
               h('span', { class: `page-title ${page.title ? '' : 'untitled'}` }, page.title || 'Sem assunto'),
@@ -624,6 +1006,21 @@ function renderPagesCol() {
         { class: 'col-title-row' },
         h('span', { class: 'spine', style: { '--cover': coverVar(nb.color) } }),
         h('h1', { class: 'col-title', title: nb.title }, nb.title),
+        // Ordem das folhas: um seletor nativo invisível por cima do ícone.
+        h(
+          'label',
+          { class: 'icon-btn sort-btn', title: `Ordenar folhas: ${SORTS.find((s) => s.id === (nb.sort || 'manual'))?.label}` },
+          icon('sort'),
+          h(
+            'select',
+            {
+              id: 'page-sort',
+              'aria-label': 'Ordenar folhas',
+              onChange: (ev) => setSort(nb, ev.target.value),
+            },
+            SORTS.map((s) => h('option', { value: s.id, selected: s.id === (nb.sort || 'manual') }, s.label)),
+          ),
+        ),
         h(
           'button',
           { type: 'button', class: 'icon-btn', title: 'Editar caderno', 'aria-label': 'Editar caderno', onClick: () => openNotebookModal(nb) },
@@ -640,7 +1037,12 @@ function renderPagesCol() {
       h(
         'div',
         { class: 'col-title-row' },
-        h('span', { class: 'col-sub', style: { flex: '1' } }, `${pages.length} ${pages.length === 1 ? 'folha' : 'folhas'}`),
+        h(
+          'span',
+          { class: 'col-sub', style: { flex: '1' } },
+          `${pages.length} ${pages.length === 1 ? 'folha' : 'folhas'}`,
+          pages.length > 1 ? ` · ${SORT_HINT[nb.sort] || SORT_HINT.manual}` : '',
+        ),
         h('button', { type: 'button', class: 'btn btn-primary', onClick: createPage }, icon('plus'), 'Nova folha'),
       ),
     ),
@@ -651,13 +1053,14 @@ function renderPagesCol() {
           pages.map((page, i) =>
             h(
               'li',
-              {},
+              { dataset: { pageId: page.id } },
               h(
                 'button',
                 {
                   type: 'button',
                   class: `page-item ${page.id === state.pageId ? 'active' : ''}`,
                   onClick: () => selectPage(nb.id, page.id),
+                  ...pageDragProps(nb.id, page.id),
                 },
                 h('span', { class: 'page-num' }, `Fl. ${pad2(i + 1)}`),
                 h('span', { class: `page-title ${page.title ? '' : 'untitled'}` }, page.title || 'Sem assunto'),
@@ -714,13 +1117,15 @@ function renderEditor() {
 
   $('sheet-scroll').hidden = false;
   empty.hidden = true;
+  $('move-page').hidden = state.notebooks.length < 2;
+  // O número acompanha a ordem da lista, que pode mudar sem trocar de folha.
+  $('sheet-num').textContent = `Folha ${pad2(sortedPages(nb).indexOf(page) + 1)}`;
 
   if (editorPageId !== page.id) {
     destroyEditor();
-    const number = sortedPages(nb).indexOf(page) + 1;
-    $('sheet-num').textContent = `Folha ${pad2(number)}`;
     $('sheet-date').textContent = `Data ${formatBR(toISO(new Date(page.createdAt)))}`;
     $('sheet-title').value = page.title;
+    fitTitle();
     editorPageId = page.id;
     const owner = nb;
     editor = mountEditor($('editor'), page.content, {
@@ -891,14 +1296,28 @@ async function start() {
   $('open-settings').append(icon('settings'), h('span', { class: 'nav-label' }, 'Configurações'));
   $('cal-prev').append(icon('chevronLeft'));
   $('cal-next').append(icon('chevronRight'));
+  $('toggle-sides').append(icon('sidebar'));
 
   refreshToolbar = buildToolbar($('tools'), () => editor);
+
+  try {
+    state.sidesCollapsed = localStorage.getItem('plannote:laterais') === 'recolhidas';
+  } catch {
+    state.sidesCollapsed = false;
+  }
+  applySides();
 
   // Eventos
   $('add-notebook').addEventListener('click', () => openNotebookModal());
   $('open-settings').addEventListener('click', openSettings);
   $('add-exam').addEventListener('click', () => openExamModal());
   $('delete-page').addEventListener('click', deletePage);
+  $('move-page').addEventListener('click', openMovePageModal);
+  $('toggle-sides').addEventListener('click', () => setSidesCollapsed(!state.sidesCollapsed));
+
+  // O título acompanha a largura da folha (janela redimensionada, laterais recolhidas…).
+  new ResizeObserver(() => fitTitle()).observe($('sheet-scroll'));
+  document.fonts?.ready.then(fitTitle);
 
   $('cal-prev').addEventListener('click', () => {
     const d = new Date(state.cal.y, state.cal.m - 1, 1);
@@ -917,16 +1336,25 @@ async function start() {
   });
 
   $('sheet-title').addEventListener('input', (ev) => {
+    const el = ev.target;
+    // O título é uma linha só que quebra na tela: Enter colado vira espaço.
+    const clean = el.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    if (clean !== el.value) {
+      const pos = Math.max(0, el.selectionStart - (el.value.length - clean.length));
+      el.value = clean;
+      el.setSelectionRange(pos, pos);
+    }
+    fitTitle();
     const nb = currentNotebook();
     const page = currentPage();
     if (!nb || !page) return;
-    page.title = ev.target.value;
+    page.title = el.value;
     markPageDirty(nb, page);
   });
   $('sheet-title').addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && editor) {
+    if (ev.key === 'Enter') {
       ev.preventDefault();
-      editor.commands.focus('start');
+      editor?.commands.focus('start');
     }
   });
 
@@ -948,7 +1376,9 @@ async function start() {
     else if (action === 'novo-caderno') openNotebookModal();
     else if (action === 'nova-prova') openExamModal();
     else if (action === 'provas') showExams();
+    else if (action === 'laterais') setSidesCollapsed(!state.sidesCollapsed);
     else if (action === 'buscar') {
+      if (state.sidesCollapsed) setSidesCollapsed(false);
       $('search').focus();
       $('search').select();
     }
@@ -981,6 +1411,10 @@ async function start() {
       console.error(err);
     }
   }
+
+  // Procura versão nova ao abrir e depois a cada 6 horas (o app costuma ficar aberto por dias).
+  checkUpdate();
+  setInterval(checkUpdate, 6 * 60 * 60 * 1000);
 }
 
 if (!api) {

@@ -35,10 +35,23 @@ O PlanNote é gratuito e não tem o certificado pago da Apple e da Microsoft. Po
 
 Depois disso o PlanNote abre normalmente, sem aviso.
 
+### Atualizar
+
+Quando sai uma versão nova, o PlanNote mostra um aviso no canto de baixo da coluna da esquerda, com o botão **Baixar**. Ele abre a página de Releases. Baixe o arquivo do seu computador e instale por cima, do mesmo jeito da primeira vez:
+
+- **Mac:** arraste o PlanNote novo para a pasta Aplicativos e escolha **Substituir**. Pode ser que o sistema peça de novo o **Abrir Mesmo Assim**.
+- **Windows:** rode o instalador novo.
+
+Seus cadernos não são apagados: eles ficam numa pasta separada do app (veja abaixo).
+
+O app não se atualiza sozinho porque, no Mac, isso exigiria o certificado pago da Apple. Para saber se há versão nova, ele só consulta a página pública de Releases no GitHub. Nada sobre você é enviado.
+
 ## O que dá para fazer
 
-- **Cadernos e folhas.** Um caderno para cada matéria. Dentro dele, cada folha é um assunto, e o assunto é o título da folha.
-- **Editor de texto:** títulos, negrito, itálico, sublinhado, marca-texto, listas, checklists e citações.
+- **Cadernos e folhas.** Um caderno para cada matéria. Dentro dele, cada folha é um assunto, e o assunto é o título da folha. Títulos longos quebram em várias linhas.
+- **Organizar as folhas.** Arraste as folhas na lista para pôr na ordem que quiser, ou escolha a ordem alfabética ou a última editada (ícone ⇅ ao lado do nome do caderno). Para passar uma folha para outro caderno, arraste-a até ele na coluna da esquerda ou use **Mover para outro caderno…** no pé da folha.
+- **Editor de texto:** títulos, negrito, itálico, sublinhado, marca-texto, listas, checklists e citações. A tecla **Tab** abre um espaço de tabulação no texto (Shift+Tab apaga), e nas listas cria um subitem.
+- **Mais espaço de papel.** O botão no canto da barra de formatação (ou `Cmd+\` no Mac, `Ctrl+\` no Windows) recolhe as colunas laterais.
 - **Provas com contagem regressiva.** Marque a data de cada prova, ligue a um caderno e veja quantos dias faltam. Também tem um calendário do mês.
 - **Busca em tudo.** Procura em todas as folhas de todos os cadernos e ignora acentos e maiúsculas.
 - **Salvamento automático** enquanto você escreve.

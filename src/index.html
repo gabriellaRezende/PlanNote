@@ -27,6 +27,7 @@
           <ul class="notebook-list" id="notebook-list"></ul>
         </div>
         <div class="sidebar-bottom">
+          <div class="update-banner" id="update-banner" role="status" hidden></div>
           <button class="nav-item" id="open-settings" type="button"></button>
         </div>
       </aside>
@@ -37,6 +38,8 @@
       <!-- Coluna 3: a folha aberta -->
       <main class="editor-col" id="editor-col">
         <div class="toolbar drag">
+          <button class="tb-btn" id="toggle-sides" type="button" aria-pressed="false"></button>
+          <span class="sep" aria-hidden="true"></span>
           <div class="tools" id="tools" role="toolbar" aria-label="Formatação"></div>
           <div class="toolbar-spacer"></div>
           <span class="save-status" id="save-status" aria-live="polite"></span>
@@ -47,10 +50,11 @@
               <span class="head-num" id="sheet-num"></span>
               <span id="sheet-date"></span>
             </div>
-            <input class="sheet-title" id="sheet-title" type="text" placeholder="Assunto da folha" aria-label="Assunto da folha" maxlength="300" />
+            <textarea class="sheet-title" id="sheet-title" rows="1" placeholder="Assunto da folha" aria-label="Assunto da folha" maxlength="300" spellcheck="true"></textarea>
             <div id="editor"></div>
           </article>
           <div class="sheet-foot">
+            <button class="btn btn-ghost" id="move-page" type="button">Mover para outro caderno…</button>
             <button class="btn btn-ghost btn-danger" id="delete-page" type="button">Excluir folha</button>
           </div>
         </div>

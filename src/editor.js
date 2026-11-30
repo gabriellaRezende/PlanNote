@@ -1,6 +1,6 @@
 // Editor rico da folha (TipTap). Um editor novo é criado a cada folha aberta,
 // assim o "desfazer" nunca volta para o texto de outra folha.
-import { Editor } from '@tiptap/core';
+import { Editor, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Highlight from '@tiptap/extension-highlight';
@@ -31,6 +31,36 @@ const TOOLS = [
   { id: 'undo', icon: 'undo', title: `Desfazer (${mod}Z)`, run: (c) => c.undo(), enabled: (e) => e.can().undo() },
   { id: 'redo', icon: 'redo', title: `Refazer (${mod}${shift}Z)`, run: (c) => c.redo(), enabled: (e) => e.can().redo() },
 ];
+
+// Tecla Tab: insere um espaço de tabulação onde o cursor está, como numa máquina de escrever.
+// Fica salvo no HTML como <span data-tab>, para não se perder ao abrir a folha de novo.
+// Nas listas, Tab continua criando subitem (as listas tratam a tecla antes daqui).
+const TabChar = Node.create({
+  name: 'tab',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: false,
+  priority: 50,
+  parseHTML: () => [{ tag: 'span[data-tab]' }],
+  renderHTML: () => ['span', { 'data-tab': '', class: 'tab' }, '\t'],
+  renderText: () => '\t',
+  addKeyboardShortcuts() {
+    return {
+      Tab: ({ editor }) => {
+        editor.commands.insertContent({ type: this.name });
+        return true; // não deixa o Tab tirar o foco do texto
+      },
+      'Shift-Tab': ({ editor }) => {
+        const { empty, $from } = editor.state.selection;
+        if (empty && $from.nodeBefore?.type.name === this.name) {
+          editor.commands.deleteRange({ from: $from.pos - 1, to: $from.pos });
+        }
+        return true;
+      },
+    };
+  },
+});
 
 /** Monta os botões da barra de ferramentas uma vez. Devolve a função que os atualiza. */
 export function buildToolbar(container, getEditor) {
@@ -83,6 +113,7 @@ export function mountEditor(element, html, { onChange, onState }) {
       Highlight,
       TaskList,
       TaskItem.configure({ nested: true }),
+      TabChar,
       Placeholder.configure({ placeholder: 'Comece a escrever…' }),
     ],
     editorProps: {

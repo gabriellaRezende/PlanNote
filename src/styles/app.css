@@ -60,6 +60,26 @@ textarea,
   grid-template-columns: 244px minmax(0, 1fr);
 }
 
+/* Laterais recolhidas: só a folha, com mais espaço de papel */
+.app.sides-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app.sides-collapsed .sidebar,
+.app.sides-collapsed .pages-col {
+  display: none;
+}
+
+/* No Mac, os três botões da janela ficam por cima da barra: abre espaço para eles. */
+.platform-darwin .app.sides-collapsed .toolbar {
+  padding-left: 88px;
+}
+
+.app.sides-collapsed .sheet,
+.app.sides-collapsed .sheet-foot {
+  max-width: 1040px;
+}
+
 /* Barra de título invisível do macOS: dá para arrastar a janela por aqui */
 .drag {
   -webkit-app-region: drag;
@@ -300,6 +320,54 @@ textarea,
   border-top: 1px solid var(--line);
 }
 
+/* Aviso de nova versão */
+.update-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.update-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.update-text strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-actions .btn {
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.update-actions .btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Caderno que recebe uma folha arrastada */
+.nav-item.drop-target {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
 /* ---------- Coluna 2: folhas do caderno ---------- */
 
 .pages-col {
@@ -432,11 +500,90 @@ textarea,
   margin-top: 2px;
 }
 
+/* Título longo quebra em até 3 linhas na lista (inteiro na folha aberta). */
 .page-title {
   font-weight: 600;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* Arrastar folhas */
+.page-list li {
+  position: relative;
+}
+
+.page-item.is-dragging {
+  opacity: 0.45;
+}
+
+/* Enquanto arrasta: cursor de "segurando" em toda a tela e etiqueta seguindo o mouse */
+body.dragging-page,
+body.dragging-page * {
+  cursor: grabbing !important;
+}
+
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-weight: 600;
+  font-size: 13px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.page-list li.drop-before::before,
+.page-list li.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.page-list li.drop-before::before {
+  top: -2px;
+}
+
+.page-list li.drop-after::after {
+  bottom: -2px;
+}
+
+/* Botão de ordenar: o seletor nativo fica invisível por cima do ícone. */
+.sort-btn {
+  position: relative;
+  cursor: pointer;
+}
+
+.sort-btn select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.sort-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .page-title.untitled {
@@ -614,8 +761,14 @@ textarea,
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.015em;
-  line-height: calc(var(--ruled) * 2);
+  /* Uma linha ocupa 2 pautas; com mais linhas, a altura é arredondada para a pauta (fitTitle). */
+  line-height: calc(var(--ruled) * 1.5);
+  padding: calc(var(--ruled) * 0.25) 0;
   height: calc(var(--ruled) * 2);
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
   outline: none;
 }
 
@@ -633,6 +786,14 @@ textarea,
   background-size: 100% var(--ruled);
   word-wrap: break-word;
   white-space: pre-wrap;
+  /* Tecla Tab: as tabulações param a cada 1,5 pauta, alinhadas entre as linhas. */
+  tab-size: calc(var(--ruled) * 1.5);
+}
+
+/* O ProseMirror põe white-space: normal em tudo que não é editável, o que encolhe o tab
+   para um espaço. Esta regra é mais específica que a dele. */
+.ProseMirror span.tab[data-tab] {
+  white-space: pre;
 }
 
 .ProseMirror > * + * {
@@ -770,6 +931,7 @@ textarea,
 .sheet-foot {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   max-width: 820px;
   margin: 14px auto 0;
 }
